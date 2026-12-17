@@ -1549,21 +1549,16 @@
     <div class="modal-sheet">
       <div class="modal-head">
         <div style="min-width:0;">
-          <h3 style="font-size:1.08rem;font-weight:900;">Admin / Staff Sign In</h3>
-          <p class="muted">Secure role-based authentication</p>
+          <h3 style="font-size:1.08rem;font-weight:900;">Store Login</h3>
+          <p class="muted">Sign in with your Supabase account to access live data</p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="closeModal('loginModal')">✕</button>
       </div>
 
-      <div class="btn-pair-grid" style="margin-bottom:12px;">
-        <button type="button" id="loginRoleAdminTab" class="btn btn-primary" onclick="selectLoginRoleTab('admin')">👑 Admin / Owner</button>
-        <button type="button" id="loginRoleStaffTab" class="btn btn-outline" onclick="selectLoginRoleTab('staff')">🧑‍💼 Staff (Billing)</button>
-      </div>
-
       <form onsubmit="handleSecureLogin(event)" style="display:flex;flex-direction:column;gap:10px;">
         <div>
-          <label class="muted" style="font-weight:700;display:block;margin-bottom:4px;">Username or Email</label>
-          <input type="text" id="loginUserInput" class="input" placeholder="admin or email@store.com" autocomplete="username" required />
+          <label class="muted" style="font-weight:700;display:block;margin-bottom:4px;">Email Address</label>
+          <input type="email" id="loginUserInput" class="input" placeholder="Enter your email" autocomplete="username" required />
         </div>
         <div>
           <label class="muted" style="font-weight:700;display:block;margin-bottom:4px;">Password</label>
@@ -1573,11 +1568,11 @@
           <input type="checkbox" id="loginRememberCheck" checked style="width:18px;height:18px;accent-color:#064e3b;" />
           Remember Me (Keep me logged in)
         </label>
-        <button type="submit" class="btn btn-primary" style="width:100%;">🔐 Sign In</button>
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width:100%;">🔐 Sign In</button>
       </form>
 
       <div style="margin-top:12px;padding:9px 11px;border-radius:10px;background:var(--surface-alt);font-size:0.75rem;color:var(--text-muted);">
-        Sign in with your Supabase Email &amp; Password to sync live across devices, or local credentials (<span class="mono">admin / admin123</span> • <span class="mono">staff / staff123</span>).
+        Sign in with your store Email &amp; Password to load and sync all live products, stock, and bills across mobile &amp; desktop.
       </div>
     </div>
   </div>
@@ -2363,14 +2358,8 @@
     }
 
     /* =========================================================================
-       AUTHENTICATION, REMEMBER ME & STRICT ROLE ENFORCEMENT
+       AUTHENTICATION, REMEMBER ME & SINGLE SUPABASE LOGIN
        ========================================================================= */
-    function selectLoginRoleTab(role) {
-      loginRoleTab = role;
-      document.getElementById('loginRoleAdminTab').className = 'btn ' + (role === 'admin' ? 'btn-primary' : 'btn-outline');
-      document.getElementById('loginRoleStaffTab').className = 'btn ' + (role === 'staff' ? 'btn-amber' : 'btn-outline');
-    }
-
     function persistAuthSession(role, userLabel, remember) {
       const payload = JSON.stringify({ role, userLabel, ts: Date.now() });
       try {
@@ -2393,21 +2382,13 @@
           const { data } = await sbClient.auth.getSession();
           if (data?.session?.user) {
             const resolvedRole = await resolveSupabaseUserRole(data.session.user);
-            completeLoginState(resolvedRole, data.session.user.email || 'Authenticated User', false);
-            return true;
+            if (resolvedRole !== 'denied') {
+              await completeLoginState(resolvedRole, data.session.user.email || 'Owner', false);
+              return true;
+            }
           }
         } catch (_) {}
       }
-      try {
-        const raw = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
-        if (raw) {
-          const sess = JSON.parse(raw);
-          if (sess && (sess.role === 'admin' || sess.role === 'staff')) {
-            completeLoginState(sess.role, sess.userLabel || (sess.role === 'admin' ? 'Admin' : 'Staff'), false);
-            return true;
-          }
-        }
-      } catch (_) {}
       return false;
     }
 
@@ -2424,59 +2405,60 @@
           if (data.role === 'owner' || data.role === 'admin') return 'admin';
         }
       } catch (_) {}
-      const metaRole = user.app_metadata?.role || user.user_metadata?.role;
-      return metaRole === 'staff' ? 'staff' : 'admin';
+      return 'admin';
     }
 
     async function handleSecureLogin(e) {
       e.preventDefault();
-      const userInput = document.getElementById('loginUserInput').value.trim();
-      const passInput = document.getElementById('loginPassInput').value;
+      const email = document.getElementById('loginUserInput').value.trim();
+      const password = document.getElementById('loginPassInput').value;
       const remember = document.getElementById('loginRememberCheck').checked;
-      if (!userInput || !passInput) { showToast('Enter username/email and password'); return; }
+      const submitBtn = document.getElementById('loginSubmitBtn');
 
-      if (isSupabaseConnected && sbClient && userInput.includes('@')) {
-        try {
-          const { data, error } = await sbClient.auth.signInWithPassword({ email: userInput, password: passInput });
-          if (!error && data?.user) {
-            const resolvedRole = await resolveSupabaseUserRole(data.user);
-            if (resolvedRole === 'denied') {
-              await sbClient.auth.signOut();
-              showToast('Access Denied: Account is inactive');
-              return;
-            }
-            closeModal('loginModal');
-            document.getElementById('loginPassInput').value = '';
-            persistAuthSession(resolvedRole, data.user.email, remember);
-            completeLoginState(resolvedRole, data.user.email, true);
-            await syncFromSupabase(true);
-            return;
-          }
-        } catch (_) {}
+      if (!email || !password) {
+        showToast('Please enter email and password');
+        return;
       }
 
-      const passHash = hashSecret(passInput);
-      const adminUser = (appState.settings.adminUser || 'admin').toLowerCase();
-      const staffUser = (appState.settings.staffUser || 'staff').toLowerCase();
+      if (!isSupabaseConnected || !sbClient) {
+        initSupabaseFromSettings();
+      }
+      if (!sbClient) {
+        showToast('Database connection unavailable. Please refresh the page.');
+        return;
+      }
 
-      if (loginRoleTab === 'admin') {
-        if (userInput.toLowerCase() === adminUser && passHash === appState.settings.adminPassHash) {
-          closeModal('loginModal');
-          document.getElementById('loginPassInput').value = '';
-          persistAuthSession('admin', appState.settings.adminUser || 'Admin', remember);
-          completeLoginState('admin', appState.settings.adminUser || 'Admin', true);
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Signing in & loading data...';
+      }
+
+      try {
+        const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+        if (error || !data?.user) {
+          showToast(error?.message || 'Invalid email or password');
           return;
         }
-      } else {
-        if (userInput.toLowerCase() === staffUser && passHash === appState.settings.staffPassHash) {
-          closeModal('loginModal');
-          document.getElementById('loginPassInput').value = '';
-          persistAuthSession('staff', appState.settings.staffUser || 'Staff', remember);
-          completeLoginState('staff', appState.settings.staffUser || 'Staff', true);
+
+        const resolvedRole = await resolveSupabaseUserRole(data.user);
+        if (resolvedRole === 'denied') {
+          await sbClient.auth.signOut();
+          showToast('Access Denied: Account is inactive');
           return;
+        }
+
+        closeModal('loginModal');
+        document.getElementById('loginPassInput').value = '';
+        persistAuthSession(resolvedRole, data.user.email, remember);
+        await completeLoginState(resolvedRole, data.user.email, true);
+      } catch (err) {
+        showToast('Login failed: ' + (err?.message || 'Check internet connection'));
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '🔐 Sign In';
         }
       }
-      showToast('Invalid credentials for ' + (loginRoleTab === 'admin' ? 'Admin' : 'Staff'));
     }
 
     function applySanitizedStaffViewInMemory() {
@@ -2492,10 +2474,10 @@
       appState.stockAdjustments = [];
     }
 
-    function completeLoginState(role, label, showWelcomeToast) {
+    async function completeLoginState(role, label, showWelcomeToast) {
       isLoggedIn = true;
       currentRole = role;
-      currentUserLabel = label || (role === 'admin' ? 'Owner' : 'Staff');
+      currentUserLabel = label || 'Owner';
       const isAdmin = role === 'admin';
 
       if (isAdmin) rehydrateOwnerDataFromVault();
@@ -2506,8 +2488,12 @@
       updateConnectionBadges();
       enterAdminShell();
       switchAppScreen(isAdmin ? 'dashboard' : 'pos');
-      if (isSupabaseConnected && sbClient) syncFromSupabase(false);
-      if (showWelcomeToast) showToast(`Signed in as ${isAdmin ? 'Admin / Owner' : 'Staff (Billing)'}`);
+
+      if (isSupabaseConnected && sbClient) {
+        await syncFromSupabase(false);
+        refreshAllViews();
+      }
+      if (showWelcomeToast) showToast(`Welcome! All live store data loaded.`);
     }
 
     function checkUrlRouteGuard() {
@@ -2772,7 +2758,6 @@ SET role = 'owner', shop_id = 'kollur-milk-01', active = true;`;
 
     function openLoginModal() {
       if (isLoggedIn) { enterAdminShell(); return; }
-      selectLoginRoleTab('admin');
       openModal('loginModal');
     }
 
@@ -4229,6 +4214,19 @@ SET role = 'owner', shop_id = 'kollur-milk-01', active = true;`;
         .replace(/[^\x20-\x7E]/g, ' ');
     }
 
+    function formatPrinterMoney(n) {
+      return 'Rs.' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    }
+
+    function padCols32(left, right) {
+      const l = toPrinterAscii(left);
+      const r = toPrinterAscii(right);
+      const space = 32 - l.length - r.length;
+      if (space >= 1) return l + ' '.repeat(space) + r;
+      const maxLeft = Math.max(1, 31 - r.length);
+      return l.slice(0, maxLeft) + ' ' + r;
+    }
+
     function updateBlePrinterStatusUI(connected, labelText) {
       document.querySelectorAll('.js-printer-status-text').forEach(el => {
         el.textContent = labelText || (connected
@@ -4483,13 +4481,19 @@ SET role = 'owner', shop_id = 'kollur-milk-01', active = true;`;
       const encoder = new TextEncoder();
       const parts = [];
       const pushBytes = (arr) => parts.push(new Uint8Array(arr));
-      const pushText = (str) => parts.push(encoder.encode(toPrinterAscii(str)));
+      const pushLine = (str = '') => {
+        const clean = toPrinterAscii(str);
+        if (clean.length) parts.push(encoder.encode(clean));
+        parts.push(new Uint8Array([0x0d, 0x0a]));
+      };
 
+      // Initialize printer, default CP437 codepage, standard line spacing, center align
       pushBytes([0x1b, 0x40]);
       pushBytes([0x1b, 0x74, 0x00]);
       pushBytes([0x1b, 0x32]);
       pushBytes([0x1b, 0x61, 0x01]);
 
+      // 1. Centered Store Logo Bitmap (GS v 0)
       if (s.showBillLogo !== false && s.billLogo) {
         const logoBytes = await imageDataUrlToEscPosRaster(s.billLogo);
         if (logoBytes.length > 0) {
@@ -4498,60 +4502,83 @@ SET role = 'owner', shop_id = 'kollur-milk-01', active = true;`;
         }
       }
 
+      // 2. Store Header (Matches website preview exactly)
       pushBytes([0x1b, 0x45, 0x01]);
-      pushText(`${String(s.brandName || 'KOLLUR MILK POINT').toUpperCase()}\n`);
+      pushLine(String(s.brandName || 'KOLLUR MILK POINT').toUpperCase());
       pushBytes([0x1b, 0x45, 0x00]);
-      if (s.address) pushText(`${s.address}\n`);
-      if (s.billSubHeader) pushText(`${s.billSubHeader}\n`);
-      pushText('--------------------------------\n');
+      if (s.address) pushLine(s.address);
+      if (s.billSubHeader) pushLine(s.billSubHeader);
+      pushLine('[ CASH / TAX RECEIPT ]');
+      pushLine('================================');
 
+      // 3. Bill Metadata (Left Aligned)
       pushBytes([0x1b, 0x61, 0x00]);
       const dateStr = bill.dateISO ? formatDateDisplay(bill.dateISO) : '';
-      pushText(`Bill: #${bill.id}\n`);
-      pushText(`Date: ${dateStr}${bill.time ? ', ' + bill.time : ''}\n`);
-      pushText(`Cust: ${String(bill.customer || 'Walk-in').slice(0, 26)}\n`);
-      pushText('--------------------------------\n');
+      const timeStr = bill.time ? String(bill.time) : '';
+      const billLeft = `Bill: #${bill.id}`;
+      const dateTimeRight = `${dateStr}${timeStr ? ' ' + timeStr : ''}`.trim();
+      if (billLeft.length + dateTimeRight.length + 1 <= 32) {
+        pushLine(padCols32(billLeft, dateTimeRight));
+      } else {
+        pushLine(billLeft);
+        if (dateTimeRight) pushLine(`Date: ${dateTimeRight}`);
+      }
+      pushLine(`Cust: ${String(bill.customer || 'Walk-in Customer').slice(0, 26)}`);
+      pushLine('--------------------------------');
+
+      // 4. Items Table Header (Exact 32 columns: 10 + 1 + 6 + 1 + 6 + 1 + 7 = 32)
       pushBytes([0x1b, 0x45, 0x01]);
-      pushText('ITEM           QTY    RATE   AMT\n');
+      pushLine('ITEM        QTY    RATE      AMT');
       pushBytes([0x1b, 0x45, 0x00]);
-      pushText('--------------------------------\n');
+      pushLine('--------------------------------');
 
       const itemsList = Array.isArray(bill.detailedItems) && bill.detailedItems.length
         ? bill.detailedItems
         : [{ name: bill.items || 'Items', qty: 1, price: bill.total, displayQtyLabel: '1' }];
 
       itemsList.forEach(it => {
-        const qtyStr = toPrinterAscii(formatLineQtyLabel(it)).slice(0, 6);
-        const rateStr = String(Number(it.price || 0)).slice(0, 5);
-        const amtStr = String(Math.round(Number(it.price || 0) * Number(it.qty || 1))).slice(0, 6);
+        const qtyStr = toPrinterAscii(formatLineQtyLabel(it));
+        const rateStr = String(Number(it.price || 0));
+        const amtNum = Number((Number(it.price || 0) * Number(it.qty || 1)).toFixed(2));
+        const amtStr = String(amtNum);
         const cleanName = toPrinterAscii(it.name || 'Item');
-        if (cleanName.length <= 14) {
-          pushText(`${cleanName.padEnd(14, ' ')} ${qtyStr.padStart(5, ' ')} ${rateStr.padStart(5, ' ')} ${amtStr.padStart(5, ' ')}\n`);
+
+        // Format into exact 32-char single line if all fields fit cleanly; otherwise 2 clean lines (zero mid-number wrapping)
+        const rightCols = `${qtyStr.padStart(7, ' ')} ${rateStr.padStart(6, ' ')} ${amtStr.padStart(8, ' ')}`;
+        if (cleanName.length <= 9 && rightCols.length <= 23) {
+          pushLine(`${cleanName.padEnd(9, ' ')}${rightCols}`);
         } else {
-          pushText(`${cleanName.slice(0, 32)}\n`);
-          pushText(`${''.padEnd(14, ' ')} ${qtyStr.padStart(5, ' ')} ${rateStr.padStart(5, ' ')} ${amtStr.padStart(5, ' ')}\n`);
+          pushLine(cleanName.slice(0, 32));
+          pushLine(`${''.padEnd(9, ' ')}${qtyStr.padStart(7, ' ')} ${rateStr.padStart(6, ' ')} ${amtStr.padStart(8, ' ')}`);
         }
       });
 
-      pushText('--------------------------------\n');
+      // 5. Totals Box (Matches website preview)
+      pushLine('--------------------------------');
+      pushLine(`Total Items: ${itemsList.length}`);
       const sub = Number(bill.subtotal || bill.total || 0);
       const disc = Number(bill.discountAmt || 0);
       if (disc > 0) {
-        pushText(`Subtotal:        Rs.${sub.toFixed(0)}\n`);
-        pushText(`Discount:       -Rs.${disc.toFixed(0)}\n`);
+        pushLine(padCols32('Subtotal:', formatPrinterMoney(sub)));
+        pushLine(padCols32('Discount:', '-' + formatPrinterMoney(disc)));
       }
+      pushLine('================================');
       pushBytes([0x1b, 0x45, 0x01]);
-      pushText(`GRAND TOTAL:     Rs.${Number(bill.total || 0).toFixed(0)}\n`);
+      pushLine(padCols32('GRAND TOTAL', formatPrinterMoney(bill.total)));
       pushBytes([0x1b, 0x45, 0x00]);
-      pushText(`Payment Mode:    ${bill.mode || 'Cash'}\n`);
+      pushLine('================================');
+
+      // 6. Payment Mode & Footer
+      pushLine(padCols32('Payment Mode:', bill.mode || 'Cash'));
       if (bill.mode === 'Split (50/50)') {
         const half = Number((Number(bill.total || 0) / 2).toFixed(2));
-        pushText(`Cash: Rs.${bill.splitCash || half} | UPI: Rs.${bill.splitUpi || half}\n`);
+        pushLine(padCols32(`Cash: Rs.${bill.splitCash || half}`, `UPI: Rs.${bill.splitUpi || half}`));
       }
-      pushText('--------------------------------\n');
+      pushLine('--------------------------------');
       pushBytes([0x1b, 0x61, 0x01]);
-      pushText(`${s.billFooter || 'Thank you! Freshness Guaranteed.'}\n`);
-      pushText('\n\n\n\n');
+      pushLine(s.billFooter || 'Thank you! Freshness Guaranteed.');
+      // Feed 5 blank lines so footer clears the tear bar cleanly
+      pushBytes([0x0a, 0x0a, 0x0a, 0x0a, 0x0a]);
       pushBytes([0x1d, 0x56, 0x41, 0x03]);
 
       const totalLen = parts.reduce((acc, p) => acc + p.length, 0);
