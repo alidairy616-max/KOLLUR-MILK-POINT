@@ -877,11 +877,7 @@
         <div id="priceBasedCard" class="price-calc-card hidden">
           <div style="font-weight:800;font-size:0.86rem;margin-bottom:8px;">💰 Loose Milk / Grocery Price Calculator</div>
           <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;margin-bottom:8px;">
-            <select id="pbProductSelect" class="select" onchange="recalcPriceBased()">
-              <option value="loose-milk" data-rate="60" data-unit="ML" data-name="Loose Farm Milk">Loose Milk (₹60/L)</option>
-              <option value="loose-paneer" data-rate="380" data-unit="GM" data-name="Loose Fresh Paneer">Loose Paneer (₹380/KG)</option>
-              <option value="loose-curd" data-rate="90" data-unit="GM" data-name="Loose Thick Curd">Loose Curd (₹90/KG)</option>
-            </select>
+            <select id="pbProductSelect" class="select" onchange="recalcPriceBased()"></select>
             <input type="number" id="pbAmountInput" class="input" value="30" min="1" placeholder="Amount ₹" oninput="recalcPriceBased()" />
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -1360,21 +1356,25 @@
               <button type="button" class="btn btn-amber btn-sm" onclick="previewSample58mmBill()">👁️ Preview 58mm Bill</button>
             </div>
 
-            <!-- 58mm Bluetooth Thermal Printer Manager -->
+            <!-- 58mm Bluetooth Thermal Printer Manager (POSIFLOW SC588 / ESC-POS) -->
             <div style="margin-top:6px;padding-top:10px;border-top:1px dashed var(--border);">
-              <label class="muted" style="font-weight:800;display:block;margin-bottom:6px;">🖨️ 58mm Bluetooth Thermal Printer</label>
+              <label class="muted" style="font-weight:800;display:block;margin-bottom:6px;">🖨️ 58mm Bluetooth Thermal Printer (POSIFLOW SC588)</label>
               <div class="printer-status-bar">
                 <div style="min-width:0;">
                   <div style="font-size:0.82rem;font-weight:800;" class="js-printer-status-text">🔴 Not Connected</div>
-                  <div class="muted" style="font-size:0.72rem;" class="js-printer-sub-text">BLE Direct (Chrome Android) or RawBT (Classic SPP)</div>
+                  <div class="muted" style="font-size:0.72rem;" class="js-printer-sub-text">Hardware-ACK BLE Chunking + GS v 0 Logo Bitmap</div>
                 </div>
-                <div style="display:flex;gap:6px;flex-shrink:0;">
+                <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;">
                   <button type="button" class="btn btn-primary btn-sm" onclick="connectBlePrinter()">Connect Printer</button>
                   <button type="button" class="btn btn-outline btn-sm js-printer-disc-btn hidden" onclick="disconnectBlePrinter()">Disconnect</button>
                 </div>
               </div>
+              <div class="btn-pair-grid" style="margin-bottom:6px;">
+                <button type="button" class="btn btn-mint btn-sm" onclick="runPrinterHardwareTest()">🧪 Test Print (Logo + Full Receipt)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="previewSample58mmBill(); setTimeout(printViaRawBtBridge, 250);">📱 Test via RawBT Classic</button>
+              </div>
               <p class="muted" style="font-size:0.74rem;line-height:1.35;">
-                <strong>Note:</strong> Chrome Web Bluetooth connects directly to <strong>BLE</strong> printers. If your 58mm printer is <strong>Bluetooth Classic (SPP)</strong> only (paired in Android Settings but not shown in Chrome), install the free <strong>RawBT</strong> Android app and use <strong>📱 RawBT Classic Print</strong> on the receipt screen — it prints the full logo &amp; receipt without interruptions.
+                <strong>POSIFLOW SC588 Tip:</strong> Pair in Android Bluetooth Settings, then tap <strong>Connect Printer</strong> in Chrome to lock the BLE GATT channel. Each 20-byte packet waits for hardware ACK so long receipts and monochrome logos never cut off halfway. If your SC588 unit is Classic SPP-only, use <strong>📱 RawBT Classic Print</strong>.
               </p>
             </div>
           </div>
@@ -1742,7 +1742,7 @@
       <div class="modal-head">
         <div style="min-width:0;">
           <h3 style="font-size:1.06rem;font-weight:900;">58mm Thermal Receipt</h3>
-          <span class="muted" style="font-size:0.75rem;">Exact 58mm (384px / 32-col) ESC/POS format</span>
+          <span class="muted" style="font-size:0.75rem;">POSIFLOW SC588 • 384-dot Logo + 32-col ESC/POS</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="closeModal('receiptModal')">✕</button>
       </div>
@@ -2040,7 +2040,7 @@
         whatsappBtnText: '💬 WhatsApp Us',
         billLogoDataUrl: '',
         showBillLogo: true,
-        billSubHeader: 'Ph: +91 90000 00000 • Cold-Chain Fresh',
+        billSubHeader: 'Ph: +91 90000 00000 - Cold-Chain Fresh',
         billFooter: 'Thank you! Freshness Guaranteed.',
         adminUser: 'admin',
         adminPassHash: hashSecret('admin123'),
@@ -2197,7 +2197,6 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           const mergedSettings = { ...appState.settings, ...(parsed.settings || {}) };
-          // Migrate legacy plain PINs cleanly into hashes if needed without keeping plaintext
           delete mergedSettings.adminPin;
           delete mergedSettings.staffPin;
           if (!mergedSettings.adminPassHash) mergedSettings.adminPassHash = hashSecret('admin123');
@@ -2253,11 +2252,13 @@
       try { localStorage.setItem(OWNER_VAULT_KEY, JSON.stringify(ownerVault)); } catch (_) {}
 
       if (isSupabaseConnected && sbClient) {
-        sbClient.from('store_data').upsert({
-          shop_id: persistCopy.settings.shopId || 'kollur-milk-01',
-          data: persistCopy,
-          updated_at: new Date().toISOString()
-        }).then(() => {}).catch(() => {});
+        Promise.resolve(
+          sbClient.from('store_data').upsert({
+            shop_id: persistCopy.settings.shopId || 'kollur-milk-01',
+            data: persistCopy,
+            updated_at: new Date().toISOString()
+          })
+        ).catch(() => {});
       }
     }
 
@@ -2370,7 +2371,6 @@
     }
 
     async function restoreAuthSession() {
-      // 1. Check Supabase Auth session if configured
       if (isSupabaseConnected && sbClient) {
         try {
           const { data } = await sbClient.auth.getSession();
@@ -2382,7 +2382,6 @@
           }
         } catch (_) {}
       }
-      // 2. Check persisted Remember Me (localStorage) or active tab (sessionStorage)
       try {
         const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
         if (raw) {
@@ -2413,7 +2412,6 @@
       const remember = document.getElementById('loginRememberCheck').checked;
       if (!userVal || !passVal) return;
 
-      // Try Supabase Auth first if configured and input looks like an email
       if (isSupabaseConnected && userVal.includes('@') && typeof supabase !== 'undefined') {
         try {
           sbClient = supabase.createClient(appState.settings.sbUrl, appState.settings.sbKey, {
@@ -2434,7 +2432,6 @@
         } catch (_) {}
       }
 
-      // Secure hashed credential verification (no plain-text password stored)
       const s = appState.settings;
       const enteredHash = hashSecret(passVal);
       if (pendingLoginRole === 'admin') {
@@ -3250,7 +3247,6 @@ END; $$;`;
           const qty = Number(it.qty || 0);
           const sellPrice = Number(it.price || 0);
           const lineGross = sellPrice * qty;
-          // Proportionally allocate bill discount to net item revenue
           const lineNet = Math.max(0, lineGross - (bDisc * (lineGross / bSubForAlloc)));
           const histCostObj = savedCosts[idx] || savedCosts.find(x => x.id === it.id);
           const unitCost = it.unitCost !== undefined ? Number(it.unitCost) : (histCostObj ? Number(histCostObj.unitCost) : Number(ownerVault.productCosts[it.id] || 0));
@@ -3345,35 +3341,114 @@ END; $$;`;
     /* =========================================================================
        POS BILLING (PRESERVES ALL EXISTING FEATURES + HISTORICAL COST SNAPSHOT)
        ========================================================================= */
+    function getMeasureUnitInfo(unitStr) {
+      const u = String(unitStr || '').trim().toLowerCase();
+      if (/\bkilogram\b|\bkg\b|\(kg\)/.test(u)) return { baseUnit: 'kg', subUnit: 'GM', rateSuffix: 'KG', factorToSub: 1000 };
+      if (/\bgram\b|\bgm\b|\(g\)/.test(u)) return { baseUnit: 'g', subUnit: 'GM', rateSuffix: 'GM', factorToSub: 1 };
+      if (/\bliter\b|\blitre\b|\(l\)/.test(u) || u === 'l') return { baseUnit: 'l', subUnit: 'ML', rateSuffix: 'L', factorToSub: 1000 };
+      if (/\bmilliliter\b|\bml\b|\(ml\)/.test(u)) return { baseUnit: 'ml', subUnit: 'ML', rateSuffix: 'ML', factorToSub: 1 };
+      return null;
+    }
+
+    function renderPriceBasedDropdown() {
+      const sel = document.getElementById('pbProductSelect');
+      if (!sel) return;
+      const prevVal = sel.value;
+      const looseProducts = (appState.products || []).filter(p => getMeasureUnitInfo(p.unit));
+
+      if (looseProducts.length) {
+        sel.innerHTML = looseProducts.map(p => {
+          const info = getMeasureUnitInfo(p.unit);
+          return `<option value="${esc(p.id)}" data-prod-id="${esc(p.id)}" data-rate="${Number(p.price || 0)}" data-unit="${info.subUnit}" data-base="${info.baseUnit}" data-name="${esc(p.name)}">${esc(p.name)} (₹${Number(p.price || 0)}/${info.rateSuffix})</option>`;
+        }).join('');
+      } else {
+        sel.innerHTML = `
+          <option value="loose-milk" data-rate="60" data-unit="ML" data-base="l" data-name="Loose Farm Milk">Loose Milk (₹60/L)</option>
+          <option value="loose-paneer" data-rate="380" data-unit="GM" data-base="kg" data-name="Loose Fresh Paneer">Loose Paneer (₹380/KG)</option>
+          <option value="loose-curd" data-rate="90" data-unit="GM" data-base="kg" data-name="Loose Thick Curd">Loose Curd (₹90/KG)</option>
+        `;
+      }
+      if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) sel.value = prevVal;
+      recalcPriceBased();
+    }
+
     function setBillingMode(mode) {
       billingMode = mode;
       document.getElementById('btnModeQty').classList.toggle('active', mode === 'qty');
       document.getElementById('btnModePrice').classList.toggle('active', mode === 'price');
       document.getElementById('priceBasedCard').classList.toggle('hidden', mode !== 'price');
-      if (mode === 'price') recalcPriceBased();
+      if (mode === 'price') renderPriceBasedDropdown();
     }
 
     function recalcPriceBased() {
       const sel = document.getElementById('pbProductSelect');
+      if (!sel || !sel.options.length) return;
       const opt = sel.options[sel.selectedIndex];
       const rate = Number(opt.dataset.rate || 60);
       const unit = opt.dataset.unit || 'ML';
+      const baseUnit = opt.dataset.base || 'l';
       const rupees = Math.max(0, Number(document.getElementById('pbAmountInput').value || 0));
-      document.getElementById('pbResultDisplay').textContent = `${Math.round((rupees / rate) * 1000)} ${unit}`;
+      if (rate <= 0) {
+        document.getElementById('pbResultDisplay').textContent = `0 ${unit}`;
+        return;
+      }
+      const qtyMeasure = (baseUnit === 'g' || baseUnit === 'ml')
+        ? roundQty(rupees / rate)
+        : Math.round((rupees / rate) * 1000);
+      document.getElementById('pbResultDisplay').textContent = `${qtyMeasure} ${unit}`;
     }
 
     function addPriceBasedToBill() {
       const sel = document.getElementById('pbProductSelect');
+      if (!sel || !sel.options.length) return;
       const opt = sel.options[sel.selectedIndex];
-      const rupees = Number(document.getElementById('pbAmountInput').value || 0);
+      const rupees = roundMoney(Number(document.getElementById('pbAmountInput').value || 0));
       if (rupees <= 0) { showToast('Enter valid ₹ amount'); return; }
+
       const rate = Number(opt.dataset.rate || 60);
       const unit = opt.dataset.unit || 'ML';
+      const baseUnit = opt.dataset.base || 'l';
+      const prodId = opt.dataset.prodId || null;
+
+      if (prodId) {
+        const p = appState.products.find(x => x.id === prodId);
+        if (!p) return;
+        const baseQty = (baseUnit === 'g' || baseUnit === 'ml')
+          ? roundQty(rupees / rate)
+          : roundQty(rupees / rate);
+        if (baseQty <= 0) { showToast('Amount is too small'); return; }
+
+        const maxAvail = getEffectiveStock(p);
+        const inCartQty = posBill.reduce((s, x) => x.baseProdId === p.id ? s + Number(x.qty || 0) : s, 0);
+        const availLeft = roundQty(maxAvail - inCartQty);
+        if (baseQty > availLeft + 0.0001) {
+          showToast(`Only ${formatStockDisplay(availLeft, p.unit)} stock available!`);
+          return;
+        }
+
+        const subQty = (baseUnit === 'g' || baseUnit === 'ml') ? baseQty : Math.round(baseQty * 1000);
+        const qtyLabel = `${subQty}${unit.toLowerCase()} (${fmtINR(rupees)})`;
+
+        posBill.push({
+          id: p.id,
+          baseProdId: p.id,
+          cat: p.cat,
+          name: p.name,
+          unit: p.unit,
+          price: p.price,
+          qty: baseQty,
+          qtyLabel
+        });
+        renderPosCatalog();
+        showToast(`Added ${subQty} ${unit} of ${p.name} (${fmtINR(rupees)})`);
+        return;
+      }
+
       const qtyMeasure = Math.round((rupees / rate) * 1000);
       posBill.push({
         id: `${opt.value}-${Date.now()}`, baseProdId: null, cat: 'Fresh Milk & Dairy',
         name: `${opt.dataset.name} (${qtyMeasure} ${unit})`, unit: `₹${rate}/${unit === 'ML' ? 'L' : 'KG'}`,
-        price: rupees, qty: 1
+        price: rupees, qty: 1, qtyLabel: '1'
       });
       updatePosStickyBar();
       showToast(`Added ${qtyMeasure} ${unit} (${fmtINR(rupees)})`);
@@ -3432,8 +3507,7 @@ END; $$;`;
       if (!p) return;
       const baseType = getWeightBaseType(p.unit);
       if (baseType) {
-        const existingIdx = posBill.findIndex(x => x.baseProdId === id);
-        openWeightQtyModal(id, existingIdx);
+        openWeightQtyModal(id, -1);
         return;
       }
       const existing = posBill.find(x => x.baseProdId === id);
@@ -3514,12 +3588,10 @@ END; $$;`;
       const rawVal = Number(document.getElementById('wqCustomInput').value);
       if (!Number.isFinite(rawVal) || rawVal <= 0) return { valid: false, p, reason: 'Enter a valid quantity greater than 0' };
 
-      // Convert entered quantity accurately into product's base inventory unit
       let baseQty = 0;
       if (wqState.baseType === 'kg') {
         baseQty = wqState.inputUnit === 'gm' ? roundQty(rawVal / 1000) : roundQty(rawVal);
       } else {
-        // Gram-based product
         baseQty = wqState.inputUnit === 'kg' ? roundQty(rawVal * 1000) : roundQty(rawVal);
       }
       if (baseQty <= 0) return { valid: false, p, reason: 'Quantity is too small (min 1g / 0.001 KG)' };
@@ -3696,7 +3768,9 @@ END; $$;`;
       if (item.baseProdId) {
         const p = appState.products.find(x => x.id === item.baseProdId);
         const maxAvail = p ? getEffectiveStock(p) : 0;
-        if (p && roundQty(item.qty + delta) > maxAvail) { showToast(`Max stock is ${maxAvail}`); return; }
+        const otherCartQty = posBill.reduce((s, x, i) => (x.baseProdId === item.baseProdId && i !== idx) ? s + Number(x.qty || 0) : s, 0);
+        const totalAfter = roundQty(otherCartQty + item.qty + delta);
+        if (p && totalAfter > maxAvail + 0.0001) { showToast(`Max stock is ${maxAvail}`); return; }
       }
       item.qty = roundQty(item.qty + delta);
       item.qtyLabel = String(item.qty);
@@ -3771,7 +3845,6 @@ END; $$;`;
       const cust = document.getElementById('posCustomerSel').value;
       const targetBillNo = editingBillId || ('KMP-' + (1001 + appState.bills.length));
 
-      // Snapshot historical purchase cost per item (immutable even if future purchase cost changes)
       const itemCostSnapshots = posBill.map(i => {
         const unitCost = i.baseProdId ? Number(ownerVault.productCosts[i.baseProdId] || 0) : Number((i.price * 0.86).toFixed(2));
         return { id: i.baseProdId || i.id, name: i.name, unitCost };
@@ -3847,7 +3920,8 @@ END; $$;`;
     }
 
     /* =========================================================================
-       TRUE 58MM THERMAL RECEIPT RENDERER & ESC/POS BLUETOOTH PRINTER ENGINE
+       TRUE 58MM THERMAL RECEIPT & POSIFLOW SC588 ESC/POS PRINTER ENGINE
+       (Hardware-ACK 20-Byte BLE Chunking + GS v 0 Monochrome Logo Bitmap)
        ========================================================================= */
     const BLE_PRINTER_SERVICES = [
       '000018f0-0000-1000-8000-00805f9b34fb',
@@ -3870,11 +3944,11 @@ END; $$;`;
     function updatePrinterStatusUi(customMsg) {
       const label = customMsg || (
         btPrinter.status === 'connected'
-          ? `🟢 Connected: ${btPrinter.device?.name || '58mm Printer'}`
+          ? `🟢 Connected: ${btPrinter.device?.name || 'POSIFLOW SC588'}`
           : btPrinter.status === 'connecting'
             ? '🟡 Connecting to Bluetooth Printer...'
             : btPrinter.status === 'printing'
-              ? '🖨️ Printing Receipt...'
+              ? '🖨️ Printing on 58mm Printer...'
               : '🔴 Printer Not Connected'
       );
       document.querySelectorAll('.js-printer-status-text').forEach(el => { el.textContent = label; });
@@ -3904,9 +3978,11 @@ END; $$;`;
       for (const s of services) {
         try {
           const chars = await s.getCharacteristics();
-          // Prefer writeWithoutResponse for smoother thermal throughput, fallback to write
-          const preferred = chars.find(c => c.properties.writeWithoutResponse) || chars.find(c => c.properties.write);
-          if (preferred) return preferred;
+          // Prefer write-with-response for hardware flow control on POSIFLOW SC588 so buffer never overflows
+          const withResp = chars.find(c => c.properties.write);
+          if (withResp) return withResp;
+          const noResp = chars.find(c => c.properties.writeWithoutResponse);
+          if (noResp) return noResp;
         } catch (_) {}
       }
       return null;
@@ -3945,12 +4021,12 @@ END; $$;`;
 
         const char = await findWritableCharacteristic(btPrinter.server);
         if (!char) {
-          throw new Error('No writable ESC/POS GATT service found on this device. If it is a Bluetooth Classic (SPP) printer, use RawBT Classic Print.');
+          throw new Error('No writable ESC/POS GATT service found on this device. Use RawBT Classic Print for SPP-only mode.');
         }
         btPrinter.characteristic = char;
         btPrinter.status = 'connected';
         updatePrinterStatusUi();
-        if (!silentReconnect) showToast(`Connected to ${btPrinter.device.name || '58mm Printer'}`);
+        if (!silentReconnect) showToast(`Connected to ${btPrinter.device.name || 'POSIFLOW SC588'}`);
         return true;
       } catch (err) {
         btPrinter.status = 'disconnected';
@@ -3975,8 +4051,8 @@ END; $$;`;
       showToast('Printer disconnected');
     }
 
-    // Convert uploaded store logo DataURL into ESC/POS GS v 0 monochrome raster bitmap bands (centered, 58mm safe)
-    function imageDataUrlToEscPosRaster(dataUrl, maxW = 240, maxH = 120) {
+    // Convert uploaded store logo DataURL into standard ESC/POS GS v 0 monochrome raster bitmap (192px wide = 24 bytes/row, 58mm centered)
+    function imageDataUrlToEscPosRaster(dataUrl, maxW = 192, maxH = 72) {
       return new Promise((resolve) => {
         if (!dataUrl) { resolve(new Uint8Array(0)); return; }
         const img = new Image();
@@ -3985,14 +4061,14 @@ END; $$;`;
           try {
             const scale = Math.min(maxW / img.width, maxH / img.height, 1);
             const rawW = Math.max(8, Math.round(img.width * scale));
-            const width = Math.ceil(rawW / 8) * 8; // Must be multiple of 8 pixels for ESC/POS
-            const height = Math.max(8, Math.round(img.height * scale));
+            const width = Math.min(192, Math.max(8, Math.ceil(rawW / 8) * 8));
+            const height = Math.min(80, Math.max(8, Math.round(img.height * scale)));
+            const bytesPerRow = width >> 3;
 
             const canvas = document.createElement('canvas');
             canvas.width = width;
             canvas.height = height;
             const ctx = canvas.getContext('2d');
-            // White background so transparent PNG logos print cleanly
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, width, height);
             const offsetX = Math.floor((width - rawW) / 2);
@@ -4009,58 +4085,48 @@ END; $$;`;
               gray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
             }
 
-            // Floyd-Steinberg dithering for crisp monochrome logo on 58mm thermal paper
+            // Floyd-Steinberg error diffusion for crisp monochrome logo on 58mm thermal paper
             const bw = new Uint8Array(width * height);
             for (let y = 0; y < height; y++) {
               for (let x = 0; x < width; x++) {
                 const i = y * width + x;
                 const oldVal = gray[i];
-                const newVal = oldVal < 165 ? 0 : 255;
-                bw[i] = newVal === 0 ? 1 : 0; // 1 = black dot
+                const newVal = oldVal < 155 ? 0 : 255;
+                bw[i] = newVal === 0 ? 1 : 0;
                 const err = oldVal - newVal;
-                if (x + 1 < width) gray[i + 1] += err * 7 / 16;
+                if (x + 1 < width) gray[i + 1] += err * (7 / 16);
                 if (y + 1 < height) {
-                  if (x > 0) gray[i + width - 1] += err * 3 / 16;
-                  gray[i + width] += err * 5 / 16;
-                  if (x + 1 < width) gray[i + width + 1] += err * 1 / 16;
+                  if (x > 0) gray[i + width - 1] += err * (3 / 16);
+                  gray[i + width] += err * (5 / 16);
+                  if (x + 1 < width) gray[i + width + 1] += err * (1 / 16);
                 }
               }
             }
 
-            // Emit in 24-pixel-tall horizontal bands so printer SRAM never overflows
-            const widthBytes = width / 8;
-            const bandHeight = 24;
-            const chunks = [];
-            chunks.push(new Uint8Array([0x1B, 0x61, 0x01])); // ESC a 1 (Center)
+            // GS v 0 m xL xH yL yH d1...dk (Supported natively by POSIFLOW SC588)
+            const xL = bytesPerRow & 0xff;
+            const xH = (bytesPerRow >> 8) & 0xff;
+            const yL = height & 0xff;
+            const yH = (height >> 8) & 0xff;
+            const header = new Uint8Array([0x1B, 0x61, 0x01, 0x1D, 0x76, 0x30, 0x00, xL, xH, yL, yH]);
+            const raster = new Uint8Array(bytesPerRow * height);
 
-            for (let y0 = 0; y0 < height; y0 += bandHeight) {
-              const bh = Math.min(bandHeight, height - y0);
-              const xL = widthBytes & 0xff;
-              const xH = (widthBytes >> 8) & 0xff;
-              const yL = bh & 0xff;
-              const yH = (bh >> 8) & 0xff;
-              const header = new Uint8Array([0x1D, 0x76, 0x30, 0x00, xL, xH, yL, yH]);
-              const data = new Uint8Array(widthBytes * bh);
-              for (let row = 0; row < bh; row++) {
-                for (let bx = 0; bx < widthBytes; bx++) {
-                  let byte = 0;
-                  for (let bit = 0; bit < 8; bit++) {
-                    if (bw[(y0 + row) * width + (bx * 8 + bit)]) {
-                      byte |= (0x80 >> bit);
-                    }
-                  }
-                  data[row * widthBytes + bx] = byte;
+            for (let y = 0; y < height; y++) {
+              for (let bx = 0; bx < bytesPerRow; bx++) {
+                let byteVal = 0;
+                for (let bit = 0; bit < 8; bit++) {
+                  const x = (bx << 3) + bit;
+                  if (bw[y * width + x]) byteVal |= (1 << (7 - bit));
                 }
+                raster[y * bytesPerRow + bx] = byteVal;
               }
-              chunks.push(header, data);
             }
-            chunks.push(new Uint8Array([0x0A])); // Newline after logo
 
-            const totalLen = chunks.reduce((s, c) => s + c.length, 0);
-            const merged = new Uint8Array(totalLen);
-            let pos = 0;
-            chunks.forEach(c => { merged.set(c, pos); pos += c.length; });
-            resolve(merged);
+            const out = new Uint8Array(header.length + raster.length + 1);
+            out.set(header, 0);
+            out.set(raster, header.length);
+            out[header.length + raster.length] = 0x0A;
+            resolve(out);
           } catch (_) {
             resolve(new Uint8Array(0));
           }
@@ -4068,6 +4134,17 @@ END; $$;`;
         img.onerror = () => resolve(new Uint8Array(0));
         img.src = dataUrl;
       });
+    }
+
+    // Strip non-ASCII / Unicode symbols (like • or ₹) so 58mm CP437 printers never print garbled characters
+    function sanitizeEscPosAscii(str) {
+      return String(str || '')
+        .replace(/₹/g, 'Rs.')
+        .replace(/[•·]/g, '-')
+        .replace(/[–—]/g, '-')
+        .replace(/[“”]/g, '"')
+        .replace(/[‘’]/g, "'")
+        .replace(/[^\x20-\x7E]/g, ' ');
     }
 
     function openReceiptModal(billObj) {
@@ -4126,8 +4203,14 @@ END; $$;`;
       });
     }
 
+    function runPrinterHardwareTest() {
+      previewSample58mmBill();
+      setTimeout(() => { printThermal58mm(); }, 250);
+    }
+
     function wrapText32(str, maxLen = 32) {
-      const words = String(str || '').trim().split(/\s+/);
+      const clean = sanitizeEscPosAscii(str).trim();
+      const words = clean.split(/\s+/).filter(Boolean);
       const lines = [];
       let cur = '';
       for (const w of words) {
@@ -4141,9 +4224,9 @@ END; $$;`;
 
     function build58mmTextLines(b) {
       const s = appState.settings, W = 32, line = '-'.repeat(W), dbl = '='.repeat(W);
-      const center = (txt) => { const c = String(txt || '').slice(0, W); return ' '.repeat(Math.max(0, Math.floor((W - c.length) / 2))) + c; };
+      const center = (txt) => { const c = sanitizeEscPosAscii(txt).slice(0, W); return ' '.repeat(Math.max(0, Math.floor((W - c.length) / 2))) + c; };
       const lr = (left, right) => {
-        const l = String(left || ''), r = String(right || '');
+        const l = sanitizeEscPosAscii(left), r = sanitizeEscPosAscii(right);
         const sp = Math.max(1, W - l.length - r.length);
         return (l.slice(0, Math.max(1, W - r.length - 1)) + ' '.repeat(sp) + r).slice(0, W);
       };
@@ -4154,17 +4237,16 @@ END; $$;`;
         ...(s.billSubHeader ? wrapText32(s.billSubHeader, W).map(center) : []),
         dbl,
         lr(`Bill: #${b.id}`, b.status === 'cancelled' ? 'CANCELLED' : ''),
-        `Date: ${String(b.time || '').slice(0, 26)}`,
-        `Cust: ${String(b.customer || '').slice(0, 26)}`,
+        `Date: ${sanitizeEscPosAscii(b.time).slice(0, 26)}`,
+        `Cust: ${sanitizeEscPosAscii(b.customer).slice(0, 26)}`,
         line,
         lr('ITEM  QTY x RATE', 'AMOUNT'),
         line
       ];
       items.forEach(it => {
-        const qDisp = it.qtyLabel || String(it.qty);
+        const qDisp = sanitizeEscPosAscii(it.qtyLabel || String(it.qty));
         const rateStr = Number(it.price).toFixed(0);
         const amtStr = 'Rs.' + roundMoney(Number(it.price) * Number(it.qty)).toFixed(2).replace(/\.00$/, '');
-        // Full item name on line 1 (never truncated mid-word), qty x rate & amount aligned on line 2
         wrapText32(it.name, W).forEach(ln => out.push(ln));
         out.push(lr(`  ${qDisp} x Rs.${rateStr}`, amtStr));
       });
@@ -4174,7 +4256,7 @@ END; $$;`;
         out.push(lr('Discount:', `-Rs.${Number(b.discount).toFixed(2)}`));
       }
       out.push(lr('GRAND TOTAL:', `Rs.${Number(b.total).toFixed(2)}`));
-      out.push(lr('Payment Mode:', String(b.mode || 'Cash')));
+      out.push(lr('Payment Mode:', sanitizeEscPosAscii(b.mode || 'Cash')));
       if (String(b.mode || '').includes('Split')) out.push(lr(`Cash: Rs.${b.splitCash}`, `UPI: Rs.${b.splitUpi}`));
       out.push(line, ...wrapText32(s.billFooter || 'Thank you!', W).map(center));
       return out;
@@ -4188,37 +4270,35 @@ END; $$;`;
       // ESC @ — Initialize printer
       parts.push(new Uint8Array([0x1B, 0x40]));
 
-      // 1. Monochrome Store Logo Bitmap (if uploaded & enabled)
+      // 1. Monochrome Store Logo Bitmap (GS v 0 centered at top if uploaded & enabled)
       if (s.showBillLogo !== false && s.billLogoDataUrl) {
-        const logoBytes = await imageDataUrlToEscPosRaster(s.billLogoDataUrl, 240, 112);
+        const logoBytes = await imageDataUrlToEscPosRaster(s.billLogoDataUrl, 192, 72);
         if (logoBytes.length) parts.push(logoBytes);
       }
 
-      // 2. Centered Bold Store Header
+      // 2. Centered Bold Store Header (ASCII safe)
       parts.push(new Uint8Array([0x1B, 0x61, 0x01])); // Center
       parts.push(new Uint8Array([0x1B, 0x45, 0x01])); // Bold ON
-      parts.push(new Uint8Array([0x1D, 0x21, 0x01])); // Double-height ON
-      parts.push(enc.encode(String(s.brandName || 'STORE').toUpperCase() + '\n'));
-      parts.push(new Uint8Array([0x1D, 0x21, 0x00])); // Normal height
+      parts.push(enc.encode(sanitizeEscPosAscii(String(s.brandName || 'STORE').toUpperCase()) + '\n'));
       parts.push(new Uint8Array([0x1B, 0x45, 0x00])); // Bold OFF
 
       wrapText32(s.address, 32).forEach(ln => parts.push(enc.encode(ln + '\n')));
       if (s.billSubHeader) wrapText32(s.billSubHeader, 32).forEach(ln => parts.push(enc.encode(ln + '\n')));
       parts.push(enc.encode((b.status === 'cancelled' ? '*** CANCELLED RECEIPT ***' : 'CASH / TAX RECEIPT') + '\n'));
 
-      // 3. Left-Aligned Body (32-col exact)
+      // 3. Left-Aligned Body (32-col exact, ASCII safe)
       parts.push(new Uint8Array([0x1B, 0x61, 0x00])); // Left align
       const W = 32, line = '-'.repeat(W), dbl = '='.repeat(W);
       const lr = (left, right) => {
-        const l = String(left || ''), r = String(right || '');
+        const l = sanitizeEscPosAscii(left), r = sanitizeEscPosAscii(right);
         const sp = Math.max(1, W - l.length - r.length);
         return (l.slice(0, Math.max(1, W - r.length - 1)) + ' '.repeat(sp) + r).slice(0, W);
       };
 
       parts.push(enc.encode(dbl + '\n'));
-      parts.push(enc.encode(`Bill: #${b.id}\n`));
-      parts.push(enc.encode(`Date: ${String(b.time || '')}\n`));
-      parts.push(enc.encode(`Cust: ${String(b.customer || 'Walk-in').slice(0, 26)}\n`));
+      parts.push(enc.encode(`Bill: #${sanitizeEscPosAscii(b.id)}\n`));
+      parts.push(enc.encode(`Date: ${sanitizeEscPosAscii(b.time || '')}\n`));
+      parts.push(enc.encode(`Cust: ${sanitizeEscPosAscii(b.customer || 'Walk-in').slice(0, 26)}\n`));
       parts.push(enc.encode(line + '\n'));
       parts.push(new Uint8Array([0x1B, 0x45, 0x01]));
       parts.push(enc.encode(lr('ITEM / QTY x RATE', 'AMT') + '\n'));
@@ -4227,7 +4307,7 @@ END; $$;`;
 
       const items = b.detailedItems?.length ? b.detailedItems : [{ name: b.items || 'Items', qty: 1, qtyLabel: '1', price: b.total }];
       items.forEach(it => {
-        const qDisp = it.qtyLabel || String(it.qty);
+        const qDisp = sanitizeEscPosAscii(it.qtyLabel || String(it.qty));
         const rateStr = Number(it.price).toFixed(0);
         const amtStr = 'Rs.' + roundMoney(Number(it.price) * Number(it.qty)).toFixed(2).replace(/\.00$/, '');
         wrapText32(it.name, W).forEach(ln => parts.push(enc.encode(ln + '\n')));
@@ -4245,7 +4325,7 @@ END; $$;`;
       parts.push(enc.encode(lr('GRAND TOTAL:', `Rs.${Number(b.total).toFixed(2)}`) + '\n'));
       parts.push(new Uint8Array([0x1B, 0x45, 0x00]));
 
-      parts.push(enc.encode(lr('Payment Mode:', String(b.mode || 'Cash')) + '\n'));
+      parts.push(enc.encode(lr('Payment Mode:', sanitizeEscPosAscii(b.mode || 'Cash')) + '\n'));
       if (String(b.mode || '').includes('Split')) {
         parts.push(enc.encode(lr(`Cash: Rs.${b.splitCash}`, `UPI: Rs.${b.splitUpi}`) + '\n'));
       }
@@ -4255,7 +4335,6 @@ END; $$;`;
       parts.push(new Uint8Array([0x1B, 0x61, 0x01]));
       wrapText32(s.billFooter || 'Thank you! Visit Again.', W).forEach(ln => parts.push(enc.encode(ln + '\n')));
       parts.push(enc.encode('\n\n\n\n'));
-      parts.push(new Uint8Array([0x1D, 0x56, 0x42, 0x00])); // GS V 66 0 (Feed & Cut if supported)
 
       const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
       const out = new Uint8Array(totalLen);
@@ -4265,16 +4344,21 @@ END; $$;`;
     }
 
     async function writeChunksToBle(char, bytes, onProgress) {
-      const CHUNK_SIZE = 20; // Universal BLE GATT safe MTU payload size
+      // 20-byte BLE GATT MTU chunks with hardware-ACK (writeValueWithResponse) so POSIFLOW SC588 never drops packets mid-receipt
+      const CHUNK_SIZE = 20;
       const total = bytes.length;
-      const useNoResp = Boolean(char.properties.writeWithoutResponse);
+      const canWriteWithResp = Boolean(char.properties.write);
 
       for (let offset = 0; offset < total; offset += CHUNK_SIZE) {
         const slice = bytes.slice(offset, Math.min(offset + CHUNK_SIZE, total));
         let attempts = 0;
-        while (attempts < 3) {
+        while (attempts < 4) {
           try {
-            if (useNoResp && typeof char.writeValueWithoutResponse === 'function') {
+            if (canWriteWithResp && typeof char.writeValueWithResponse === 'function') {
+              await char.writeValueWithResponse(slice);
+            } else if (canWriteWithResp && typeof char.writeValue === 'function') {
+              await char.writeValue(slice);
+            } else if (typeof char.writeValueWithoutResponse === 'function') {
               await char.writeValueWithoutResponse(slice);
             } else {
               await char.writeValue(slice);
@@ -4282,16 +4366,16 @@ END; $$;`;
             break;
           } catch (err) {
             attempts++;
-            if (attempts >= 3) throw err;
-            await new Promise(r => setTimeout(r, 90));
+            if (attempts >= 4) throw err;
+            await new Promise(r => setTimeout(r, 150));
           }
         }
-        // Reliable pacing so thermal printer buffer never drops bytes mid-receipt
-        await new Promise(r => setTimeout(r, 28));
+        // Pacing delay to let POSIFLOW SC588 printhead drain its UART buffer cleanly
+        await new Promise(r => setTimeout(r, canWriteWithResp ? 22 : 45));
         if (onProgress) onProgress(Math.min(100, ((offset + slice.length) / total) * 100));
       }
-      // Extra flush delay to ensure printer finishes physical head movement
-      await new Promise(r => setTimeout(r, 250));
+      // Wait for printhead to finish flushing the last lines before marking complete
+      await new Promise(r => setTimeout(r, 600));
     }
 
     function downloadCanvasReceipt() {
@@ -4357,7 +4441,6 @@ END; $$;`;
         return;
       }
 
-      // Ensure active connection (auto-reconnect if previously paired)
       if (!btPrinter.characteristic || !btPrinter.device?.gatt?.connected) {
         const ok = await connectBlePrinter(Boolean(btPrinter.device));
         if (!ok) return;
@@ -4374,7 +4457,7 @@ END; $$;`;
           setPrintProgress(pct, `Printing on 58mm... ${Math.round(pct)}%`);
         });
         setPrintProgress(100, '✓ Complete receipt printed!');
-        showToast('Complete 58mm receipt printed!');
+        showToast('Complete 58mm receipt & logo printed!');
         setTimeout(() => setPrintProgress(null), 1600);
       } catch (err) {
         setPrintProgress(null);
@@ -4386,7 +4469,7 @@ END; $$;`;
       }
     }
 
-    // Android Bluetooth Classic (SPP/RFCOMM) compatible bridge via RawBT intent (prints full ESC/POS + Logo Bitmap)
+    // Android Bluetooth Classic (SPP/RFCOMM) bridge via RawBT intent (sends full ESC/POS + Logo Bitmap)
     async function printViaRawBtBridge() {
       if (!currentReceiptBill) return;
       try {
@@ -4408,106 +4491,10 @@ END; $$;`;
       }
     }
 
-    // Exact 58mm System Print (works with Android Print Services / Bluetooth Print apps)
+    // Exact 58mm System Print
     function printViaSystem58mm() {
       if (!currentReceiptBill) return;
       window.print();
-    }
-
-    function previewSample58mmBill() {
-      openReceiptModal({
-        id: 'KMP-SAMPLE', customer: 'Walk-in Customer', mode: 'Split (50/50)', splitCash: 90, splitUpi: 90,
-        subtotal: 196, discount: 16, total: 180, items: 'Sample Item ×2',
-        detailedItems: [{ name: 'Sample Fresh Product', qty: 2, price: 98 }],
-        status: 'active', time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-      });
-    }
-
-    function build58mmTextLines(b) {
-      const s = appState.settings, W = 32, line = '-'.repeat(W), dbl = '='.repeat(W);
-      const center = (txt) => { const c = String(txt || '').slice(0, W); return ' '.repeat(Math.max(0, Math.floor((W - c.length) / 2))) + c; };
-      const items = b.detailedItems?.length ? b.detailedItems : [{ name: b.items || 'Items', qty: 1, price: b.total }];
-      const out = [center(s.brandName.toUpperCase()), center(s.address), ...(s.billSubHeader ? [center(s.billSubHeader)] : []), dbl, `Bill: #${b.id}`, `Date: ${b.time}`, `Cust: ${String(b.customer).slice(0, 25)}`, line, 'ITEM              QTY     AMOUNT', line];
-      items.forEach(it => out.push(`${String(it.name).slice(0, 17).padEnd(17, ' ')} ${('x' + it.qty).padStart(4, ' ')}${('Rs.' + (Number(it.price) * Number(it.qty)).toFixed(0)).padStart(10, ' ')}`));
-      out.push(dbl);
-      if (Number(b.discount || 0) > 0) {
-        out.push('Subtotal:' + `Rs.${Number(b.subtotal || (Number(b.total) + Number(b.discount))).toFixed(2)}`.padStart(W - 9, ' '));
-        out.push('Discount:' + `-Rs.${Number(b.discount).toFixed(2)}`.padStart(W - 9, ' '));
-      }
-      out.push('GRAND TOTAL:' + `Rs.${Number(b.total).toFixed(2)}`.padStart(W - 12, ' '));
-      out.push(`Mode: ${b.mode}`);
-      if (b.mode.includes('Split')) out.push(`Cash: Rs.${b.splitCash} | UPI: Rs.${b.splitUpi}`);
-      out.push(line, center(s.billFooter || 'Thank you!'));
-      return out;
-    }
-
-    function downloadCanvasReceipt() {
-      if (!currentReceiptBill) return;
-      const b = currentReceiptBill, s = appState.settings;
-      const items = b.detailedItems?.length ? b.detailedItems : [{ name: b.items, qty: 1, price: b.total }];
-      const renderPng = (logoImg) => {
-        const W = 384, hasLogo = (s.showBillLogo !== false) && logoImg, hasDisc = Number(b.discount || 0) > 0;
-        const H = (hasLogo ? 148 : 96) + (items.length * 24 + 34) + (hasDisc ? 176 : 140);
-        const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#0f172a'; let y = 16;
-        if (hasLogo) { const r = Math.min(140 / logoImg.width, 54 / logoImg.height); ctx.drawImage(logoImg, (W - logoImg.width * r) / 2, y, logoImg.width * r, logoImg.height * r); y += logoImg.height * r + 10; }
-        ctx.textAlign = 'center'; ctx.font = 'bold 18px Inter, sans-serif'; ctx.fillText(s.brandName.toUpperCase(), W / 2, y + 14); y += 22;
-        ctx.font = '12px monospace'; ctx.fillStyle = '#334155'; ctx.fillText(s.address.slice(0, 42), W / 2, y + 10); y += 16;
-        if (s.billSubHeader) { ctx.fillText(s.billSubHeader.slice(0, 42), W / 2, y + 10); y += 16; }
-        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(14, y + 6); ctx.lineTo(W - 14, y + 6); ctx.stroke(); y += 22;
-        ctx.fillStyle = '#0f172a'; ctx.textAlign = 'left'; ctx.font = 'bold 12px monospace'; ctx.fillText(`Bill: #${b.id}`, 14, y);
-        ctx.textAlign = 'right'; ctx.font = '12px monospace'; ctx.fillText(b.time, W - 14, y); y += 16;
-        ctx.textAlign = 'left'; ctx.fillText(`Cust: ${String(b.customer).slice(0, 32)}`, 14, y); y += 12;
-        ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(14, y); ctx.lineTo(W - 14, y); ctx.stroke(); y += 16;
-        ctx.font = 'bold 11px monospace'; ctx.fillText('ITEM', 14, y); ctx.textAlign = 'right'; ctx.fillText('QTY   RATE    AMT', W - 14, y); y += 8;
-        ctx.beginPath(); ctx.moveTo(14, y); ctx.lineTo(W - 14, y); ctx.stroke(); y += 18;
-        ctx.font = '12px monospace';
-        items.forEach(it => {
-          ctx.textAlign = 'left'; ctx.fillText(String(it.name).slice(0, 20), 14, y);
-          ctx.textAlign = 'right'; ctx.fillText(`${String(it.qty).padStart(3)} ${String(it.price).padStart(6)} ${String((Number(it.price) * Number(it.qty)).toFixed(0)).padStart(6)}`, W - 14, y);
-          y += 22;
-        });
-        ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(14, y); ctx.lineTo(W - 14, y); ctx.stroke(); y += 14;
-        if (hasDisc) {
-          ctx.font = '12px monospace'; ctx.textAlign = 'left'; ctx.fillText('Subtotal:', 14, y); ctx.textAlign = 'right'; ctx.fillText(`Rs.${Number(b.subtotal || (Number(b.total) + Number(b.discount))).toFixed(2)}`, W - 14, y); y += 16;
-          ctx.textAlign = 'left'; ctx.fillText('Discount:', 14, y); ctx.textAlign = 'right'; ctx.fillText(`-Rs.${Number(b.discount).toFixed(2)}`, W - 14, y); y += 12;
-        }
-        ctx.fillStyle = '#f1f5f9'; ctx.fillRect(14, y, W - 28, 32); ctx.strokeRect(14, y, W - 28, 32);
-        ctx.fillStyle = '#0f172a'; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'left'; ctx.fillText('GRAND TOTAL', 22, y + 21);
-        ctx.textAlign = 'right'; ctx.fillText(`Rs.${Number(b.total).toFixed(2)}`, W - 22, y + 21); y += 48;
-        ctx.font = '12px monospace'; ctx.textAlign = 'left'; ctx.fillText(`Mode: ${b.mode}`, 14, y); y += 24;
-        ctx.textAlign = 'center'; ctx.fillStyle = '#334155'; ctx.fillText((s.billFooter || 'Thank you!').slice(0, 42), W / 2, y);
-        const a = document.createElement('a'); a.download = `${b.id}-58mm.png`; a.href = canvas.toDataURL('image/png'); a.click();
-        showToast('58mm PNG Receipt downloaded!');
-      };
-      if (s.showBillLogo !== false && s.billLogoDataUrl) { const img = new Image(); img.onload = () => renderPng(img); img.onerror = () => renderPng(null); img.src = s.billLogoDataUrl; }
-      else renderPng(null);
-    }
-
-    function sendReceiptWhatsApp() {
-      if (!currentReceiptBill) return;
-      const phone = (document.getElementById('posCustomerPhone')?.value || '').replace(/\D/g, '');
-      const text = encodeURIComponent(build58mmTextLines(currentReceiptBill).join('\n'));
-      window.open(phone ? `https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${text}` : `https://wa.me/?text=${text}`, '_blank');
-    }
-
-    async function printThermal58mm() {
-      if (!currentReceiptBill) return;
-      if (!navigator.bluetooth) { showToast('Use Chrome on Android for 58mm Bluetooth Print'); return; }
-      try {
-        const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: ['000018f0-0000-1000-8000-00805f9b34fb'] });
-        const server = await device.gatt.connect();
-        for (const s of await server.getPrimaryServices()) {
-          const c = (await s.getCharacteristics()).find(x => x.properties.write || x.properties.writeWithoutResponse);
-          if (c) {
-            const escInit = new Uint8Array([0x1B, 0x40]), body = new TextEncoder().encode(build58mmTextLines(currentReceiptBill).join('\n') + '\n\n\n\n');
-            const full = new Uint8Array(escInit.length + body.length); full.set(escInit); full.set(body, escInit.length);
-            await c.writeValue(full); showToast('Printed on 58mm printer!'); return;
-          }
-        }
-      } catch (_) { showToast('Bluetooth printer not connected'); }
     }
 
     /* =========================================================================
@@ -4613,7 +4600,7 @@ END; $$;`;
       if (currentRole !== 'admin') return;
       const newId = 'prd-' + Date.now();
       const costVal = Number(document.getElementById('newProdCost').value);
-      const openStock = Number(document.getElementById('newProdStock').value);
+      const openStock = roundQty(Number(document.getElementById('newProdStock').value));
       ownerVault.productCosts[newId] = costVal;
 
       const prod = {
@@ -4669,65 +4656,102 @@ END; $$;`;
       showToast(`Updated ${p.name} (past bills retain historical cost)`);
     }
 
+    function promptDeleteProduct(prodId) {
+      if (currentRole !== 'admin') return;
+      const p = appState.products.find(x => x.id === prodId);
+      if (!p) return;
+      openConfirmModal(
+        '🗑️ Delete Item from Stock?',
+        `Delete "${p.name}" (${p.unit})?\nAvailable Stock: ${formatStockDisplay(p.stock, p.unit)}\n\nExisting historical bills and profit records will remain intact.`,
+        'Delete Item',
+        'btn-danger',
+        () => {
+          appState.products = appState.products.filter(x => x.id !== prodId);
+          posBill = posBill.filter(x => x.baseProdId !== prodId);
+          delete lpCart[prodId];
+          delete ownerVault.productCosts[prodId];
+          saveState();
+          refreshAllViews();
+          showToast(`Deleted "${p.name}" from stock`);
+        }
+      );
+    }
+
     function handleRecordPurchase(e) {
       e.preventDefault();
       if (currentRole !== 'admin') return;
       const prodId = document.getElementById('purProdSelect').value;
       const p = appState.products.find(x => x.id === prodId);
-      if (!p) { showToast('Select a valid product'); return; }
+      if (!p) { showToast('Add a product first'); return; }
+
       const supplier = document.getElementById('purSupplierInput').value.trim();
       const date = document.getElementById('purDateInput').value || todayIso();
-      const qty = Number(document.getElementById('purQtyInput').value);
-      const unitCost = Number(document.getElementById('purUnitCostInput').value);
+      const qty = roundQty(Number(document.getElementById('purQtyInput').value));
+      const unitCost = roundMoney(Number(document.getElementById('purUnitCostInput').value));
       const note = document.getElementById('purNoteInput').value.trim();
-      if (qty <= 0) { showToast('Enter valid quantity'); return; }
+      if (!supplier || qty <= 0 || unitCost < 0) { showToast('Enter valid supplier, quantity & purchase price'); return; }
 
-      const oldStock = Number(p.stock || 0);
-      const oldCost = Number(p.cost || 0);
-      const newStock = Number((oldStock + qty).toFixed(3));
-      const newAvgCost = newStock > 0 ? Number((((oldStock * oldCost) + (qty * unitCost)) / newStock).toFixed(2)) : unitCost;
+      const prevStock = Number(p.stock || 0);
+      const prevCost = Number(p.cost || 0);
+      const newStock = roundQty(prevStock + qty);
+      const weightedAvgCost = newStock > 0
+        ? roundMoney(((prevStock * prevCost) + (qty * unitCost)) / newStock)
+        : unitCost;
 
       p.stock = newStock;
-      p.cost = newAvgCost;
-      ownerVault.productCosts[p.id] = newAvgCost;
+      p.cost = weightedAvgCost;
+      ownerVault.productCosts[p.id] = weightedAvgCost;
 
+      appState.purchases = appState.purchases || [];
       appState.purchases.unshift({
         id: 'pur-' + Date.now(),
-        supplier, productId: p.id, productName: p.name, unit: p.unit,
-        qty, unitCost, totalAmount: Number((qty * unitCost).toFixed(2)),
-        resultingAvgCost: newAvgCost, date, createdAt: new Date().toISOString(), note
+        createdAt: new Date().toISOString(),
+        date,
+        supplier,
+        productId: p.id,
+        productName: p.name,
+        unit: p.unit,
+        qty,
+        unitCost,
+        totalAmount: roundMoney(qty * unitCost),
+        note
       });
 
       saveState();
       e.target.reset();
       document.getElementById('purDateInput').value = todayIso();
       refreshAllViews();
-      showToast(`Purchased +${qty} ${p.name}. New Avg Cost: ${fmtINR(newAvgCost)}`);
-    }
-
-    // Stock Adjustment Logic (Part 11)
-    function setAdjType(type) {
-      document.getElementById('adjTypeInput').value = type;
-      document.getElementById('adjBtnDecrease').className = 'btn btn-sm ' + (type === 'decrease' ? 'btn-danger' : 'btn-outline');
-      document.getElementById('adjBtnIncrease').className = 'btn btn-sm ' + (type === 'increase' ? 'btn-mint' : 'btn-outline');
+      showToast(`Added ${qty} ${p.unit} of ${p.name} (Weighted Cost: ${fmtINR(weightedAvgCost)})`);
     }
 
     function updateAdjAvailableStock() {
-      const id = document.getElementById('adjProdSelect')?.value;
-      const p = appState.products.find(x => x.id === id);
-      const el = document.getElementById('adjCurrentStockDisplay');
-      if (el) el.textContent = p ? `Current Available Stock: ${p.stock} (${p.unit})` : 'Current Available Stock: —';
+      const disp = document.getElementById('adjCurrentStockDisplay');
+      const sel = document.getElementById('adjProdSelect');
+      if (!disp || !sel) return;
+      const p = appState.products.find(x => x.id === sel.value);
+      disp.textContent = p
+        ? `Current Available Stock: ${formatStockDisplay(p.stock, p.unit)}`
+        : 'Current Available Stock: —';
+    }
+
+    function setAdjType(type) {
+      const input = document.getElementById('adjTypeInput');
+      if (input) input.value = type;
+      const decBtn = document.getElementById('adjBtnDecrease');
+      const incBtn = document.getElementById('adjBtnIncrease');
+      if (decBtn) decBtn.className = 'btn btn-sm ' + (type === 'decrease' ? 'btn-danger' : 'btn-outline');
+      if (incBtn) incBtn.className = 'btn btn-sm ' + (type === 'increase' ? 'btn-mint' : 'btn-outline');
     }
 
     function renderAdjReasonChips() {
-      const q = (document.getElementById('adjReasonSearch')?.value || '').trim().toLowerCase();
-      const cur = document.getElementById('adjReasonInput')?.value || 'Wastage';
       const box = document.getElementById('adjReasonChips');
       if (!box) return;
-      const filtered = ADJUSTMENT_REASONS.filter(r => !q || r.toLowerCase().includes(q));
-      box.innerHTML = filtered.map(r => `
-        <button type="button" class="reason-chip ${r === cur ? 'active' : ''}" onclick="document.getElementById('adjReasonInput').value='${r}'; renderAdjReasonChips();">${r}</button>
-      `).join('');
+      const q = (document.getElementById('adjReasonSearch')?.value || '').trim().toLowerCase();
+      const cur = document.getElementById('adjReasonInput')?.value || ADJUSTMENT_REASONS[0];
+      const matches = ADJUSTMENT_REASONS.filter(r => !q || r.toLowerCase().includes(q));
+      box.innerHTML = matches.map(r => `
+        <button type="button" class="reason-chip ${cur === r ? 'active' : ''}" onclick="document.getElementById('adjReasonInput').value='${esc(r)}'; renderAdjReasonChips();">${esc(r)}</button>
+      `).join('') || `<span class="muted">No matching reason</span>`;
     }
 
     function promptStockAdjustment(e) {
@@ -4735,42 +4759,51 @@ END; $$;`;
       if (currentRole !== 'admin') return;
       const prodId = document.getElementById('adjProdSelect').value;
       const p = appState.products.find(x => x.id === prodId);
-      if (!p) { showToast('Select a product to adjust'); return; }
-      const type = document.getElementById('adjTypeInput').value;
-      const qty = Number(document.getElementById('adjQtyInput').value);
-      const reason = document.getElementById('adjReasonInput').value || 'Wastage';
+      if (!p) { showToast('Select a product first'); return; }
+
+      const type = document.getElementById('adjTypeInput').value || 'decrease';
+      const qty = roundQty(Number(document.getElementById('adjQtyInput').value));
       const date = document.getElementById('adjDateInput').value || todayIso();
+      const reason = document.getElementById('adjReasonInput').value || 'Wastage';
       const note = document.getElementById('adjNoteInput').value.trim();
 
-      if (qty <= 0) { showToast('Enter a valid quantity > 0'); return; }
-      const prevStock = Number(p.stock || 0);
-      if (type === 'decrease' && qty > prevStock) {
-        showToast(`Cannot decrease by ${qty}: only ${prevStock} in stock (negative stock blocked)`);
+      if (qty <= 0) { showToast('Enter a valid adjustment quantity'); return; }
+      const prevStock = roundQty(Number(p.stock || 0));
+      if (type === 'decrease' && qty > prevStock + 0.0001) {
+        showToast(`Cannot decrease more than available stock (${formatStockDisplay(prevStock, p.unit)})`);
         return;
       }
-      const newStock = Number((type === 'decrease' ? prevStock - qty : prevStock + qty).toFixed(3));
-      const unitCost = Number(p.cost || 0);
-      const costImpact = type === 'decrease' ? Number((qty * unitCost).toFixed(2)) : 0;
+      const newStock = type === 'decrease' ? roundQty(prevStock - qty) : roundQty(prevStock + qty);
+      const costImpact = type === 'decrease' ? roundMoney(qty * Number(p.cost || 0)) : 0;
 
       openConfirmModal(
-        'Confirm Stock Adjustment',
-        `Product: ${p.name}\nType: ${type === 'decrease' ? 'Decrease (-)' : 'Increase (+)'}\nQty: ${qty} (${p.unit})\nReason: ${reason}\nStock Change: ${prevStock} → ${newStock}${costImpact > 0 ? `\nEst. Cost Impact: ${fmtINR(costImpact)}` : ''}`,
-        'Apply Adjustment',
-        type === 'decrease' ? 'btn-danger' : 'btn-mint',
+        'Confirm Stock Adjustment?',
+        `${p.name}: ${type === 'decrease' ? 'Decrease (-)' : 'Increase (+)'} ${qty}\nReason: ${reason}\nStock: ${prevStock} → ${newStock}`,
+        'Save Adjustment',
+        type === 'decrease' ? 'btn-danger' : 'btn-primary',
         () => {
           p.stock = newStock;
+          appState.stockAdjustments = appState.stockAdjustments || [];
           appState.stockAdjustments.unshift({
             id: 'adj-' + Date.now(),
-            productId: p.id, productName: p.name, unit: p.unit,
-            type, qty, reason, date, createdAt: new Date().toISOString(),
-            adminUser: currentUsername || 'admin',
-            note, unitCost, costImpact, prevStock, newStock
+            createdAt: new Date().toISOString(),
+            date,
+            productId: p.id,
+            productName: p.name,
+            type,
+            qty,
+            reason,
+            note,
+            prevStock,
+            newStock,
+            costImpact,
+            adminUser: currentUsername || 'Admin'
           });
           saveState();
           document.getElementById('adjQtyInput').value = '';
           document.getElementById('adjNoteInput').value = '';
           refreshAllViews();
-          showToast(`Stock adjusted: ${p.name} is now ${newStock}`);
+          showToast(`Stock adjusted: ${p.name} (${prevStock} → ${newStock})`);
         }
       );
     }
@@ -4810,18 +4843,22 @@ END; $$;`;
       box.innerHTML = filtered.map(p => {
         const profitUnit = Number(p.price || 0) - Number(p.cost || 0);
         const marginPct = Number(p.price || 0) > 0 ? (profitUnit / Number(p.price)) * 100 : 0;
+        const stockText = formatStockDisplay(p.stock, p.unit);
         return `
           <div class="mob-list-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong style="min-width:0;">${esc(p.name)}</strong>
-              <span class="stock-badge ${p.stock <= 0 ? 'out' : p.stock <= 15 ? 'low' : ''}" style="flex-shrink:0;">Stock: ${p.stock}</span>
+              <span class="stock-badge ${p.stock <= 0 ? 'out' : p.stock <= 15 ? 'low' : ''}" style="flex-shrink:0;">Stock: ${esc(stockText)}</span>
             </div>
             <div class="muted">${esc(p.cat)} • ${esc(p.unit)}</div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <span style="font-size:0.8rem;">
                 Sell: <strong>${fmtINR(p.price)}</strong> • Cost: <strong>${fmtINR(p.cost)}</strong> • Profit/Unit: <strong style="color:var(--success);">${fmtINR(profitUnit)} (${marginPct.toFixed(1)}%)</strong>
               </span>
-              <button type="button" class="btn btn-outline btn-sm" onclick="openEditProductModal('${p.id}')">✏️ Edit</button>
+              <div style="display:inline-flex;gap:6px;flex-shrink:0;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="openEditProductModal('${p.id}')">✏️ Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="promptDeleteProduct('${p.id}')">🗑️ Delete</button>
+              </div>
             </div>
           </div>
         `;
@@ -5266,7 +5303,6 @@ END; $$;`;
       const s = appState.settings;
       const pageW = doc.internal.pageSize.getWidth();
 
-      // Header Band
       doc.setFillColor(6, 78, 59);
       doc.rect(0, 0, pageW, 28, 'F');
       let textX = 14;
@@ -5283,7 +5319,6 @@ END; $$;`;
       doc.setFontSize(8.5);
       doc.text(`Generated: ${new Date().toLocaleString('en-IN')}`, pageW - 14, 20, { align: 'right' });
 
-      // Summary Strip
       let curY = 36;
       doc.setTextColor(15, 23, 42);
       doc.setFontSize(10);
@@ -5326,7 +5361,6 @@ END; $$;`;
         }
       });
 
-      // Footer Notes & Page Numbers on every page
       const totalPages = doc.internal.getNumberOfPages();
       for (let i = 1; i <= totalPages; i++) {
         doc.setPage(i);
@@ -5360,6 +5394,7 @@ END; $$;`;
       enforceRoleDataIsolation();
       applyBrandDetails();
       renderCategoryDropdowns();
+      renderPriceBasedDropdown();
       renderLandingCatalog();
       renderPosCatalog();
       renderBillsList();
